@@ -30,6 +30,14 @@ jobs:
       - name: Build Russian PDF
         run: ./scripts/build.sh
 
+      - name: Check and build the standalone NLU volume
+        env:
+          OMP_NUM_THREADS: 2
+          MKL_NUM_THREADS: 2
+        run: |
+          python3 scripts/check_listings.py {linguistics,models,products,engineering}/??.txt
+          uv run --locked python build_nlu.py
+
       - name: Get short SHA and date
         id: meta
         run: |
@@ -46,7 +54,8 @@ jobs:
 
             **Downloads:**
             - `ai-engineer-handbook-ru.pdf` — Russian
-          artifacts: "ai-engineer-handbook-*.pdf"
+            - `nlu-ru.pdf` — NLU in Russian, 42 chapters
+          artifacts: "ai-engineer-handbook-*.pdf,nlu-ru.pdf"
           artifactErrorsFailBuild: true
           allowUpdates: true
           makeLatest: true
