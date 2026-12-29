@@ -7,6 +7,8 @@
 **268 страниц** | **34 главы** | **5 проектов с кодом** | **100 вопросов собеседования**
 
 **[Скачать PDF](https://github.com/alex-mextner/ai-engineer-book/releases/latest/download/ai-engineer-handbook-ru.pdf)**
+**[Практикум по NLU](nlu_workbook.py)** — отдельный том на 300 страниц. В нём 24 синтетических примера и 12 проходов от разметки символов до оценки ошибок и задержки. В PDF можно переходить между разборами одной строки. Для сборки на Linux установите fonts-dejavu-core и выполните `uv run --no-project --with reportlab python nlu_workbook.py`. Результат — `NLU-Practicum-RU.pdf`.
+
 
 ## Что внутри
 
