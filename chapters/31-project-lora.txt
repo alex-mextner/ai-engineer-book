@@ -1,0 +1,154 @@
+В главе 5 мы обучили крошечную модель писать по буквам. Теперь дообучим её через LoRA под новый стиль, увидим забывание, сольём поправку с весами и измерим всё. Модель игрушечная, а порядок действий тот же, что с восемью миллиардами параметров.
+
+## Шаг 1. Базовая модель
+
+```run
+import torch, torch.nn.functional as F
+from torch import nn
+torch.manual_seed(0)
+BASE = "агент пишет код. ревью читает код. тест ловит ошибку. " * 40
+NEW  = "агент пишет стих. ревью читает стих. тест ловит рифму. " * 40
+chars = sorted(set(BASE + NEW)); ix = {c: i for i, c in enumerate(chars)}
+enc = lambda s: torch.tensor([ix[c] for c in s])
+
+class Att(nn.Module):
+    def __init__(self, d, h):
+        super().__init__(); self.h = h
+        self.q, self.k, self.v, self.o = (nn.Linear(d, d, bias=False) for _ in range(4))
+    def forward(self, x):
+        B, T, D = x.shape
+        q, k, v = (m(x).view(B, T, self.h, -1).transpose(1, 2) for m in (self.q, self.k, self.v))
+        y = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+        return self.o(y.transpose(1, 2).reshape(B, T, D))
+class Block(nn.Module):
+    def __init__(self, d, h):
+        super().__init__(); self.a, self.n1, self.n2 = Att(d, h), nn.LayerNorm(d), nn.LayerNorm(d)
+        self.up, self.down = nn.Linear(d, 4*d), nn.Linear(4*d, d)
+    def forward(self, x):
+        x = x + self.a(self.n1(x)); return x + self.down(F.gelu(self.up(self.n2(x))))
+class LM(nn.Module):
+    def __init__(self, V, d=64, h=4, ctx=48):
+        super().__init__(); self.ctx = ctx
+        self.t, self.p = nn.Embedding(V, d), nn.Embedding(ctx, d)
+        self.b = nn.Sequential(Block(d, h), Block(d, h)); self.out = nn.Linear(d, V, bias=False)
+    def forward(self, x): return self.out(self.b(self.t(x) + self.p(torch.arange(x.size(1)))))
+
+def batch(data, n=16, T=48):
+    at = torch.randint(0, len(data) - T - 1, (n,))
+    return torch.stack([data[i:i+T] for i in at]), torch.stack([data[i+1:i+T+1] for i in at])
+def loss_on(m, data):
+    torch.manual_seed(9); x, y = batch(data, 32)
+    with torch.no_grad(): return F.cross_entropy(m(x).flatten(0, 1), y.flatten()).item()
+def train(m, data, steps, lr):
+    opt = torch.optim.AdamW([p for p in m.parameters() if p.requires_grad], lr=lr); h = []
+    for s in range(steps):
+        x, y = batch(data); l = F.cross_entropy(m(x).flatten(0, 1), y.flatten())
+        opt.zero_grad(); l.backward(); opt.step(); h.append((s, l.item()))
+    return h
+def write(m, start, n=40):
+    t = enc(start)
+    for _ in range(n): t = torch.cat([t, m(t[None, -m.ctx:])[0, -1].argmax()[None]])
+    return "".join(chars[i] for i in t)
+
+lm = LM(len(chars)); train(lm, enc(BASE), 250, 3e-3)
+print(write(lm, "агент ")); print("ошибка: свой стиль %.2f, новый %.2f" % (loss_on(lm, enc(BASE)), loss_on(lm, enc(NEW))))
+```
+
+Это тот же трансформер, что в главе 5, но матрицы внимания `q`, `k`, `v`, `o` вынесены отдельно: к ним мы и приклеим поправки. Модель выучила фразы про код почти наизусть. Для опыта это хорошо: любую потерю старых знаний будет видно сразу.
+
+## Шаг 2. Приклеить LoRA
+
+Обёртка из главы 15 ставится на каждую линейную матрицу внутри блоков. Всё остальное замораживаем.
+
+```run
+import copy
+class LoRA(nn.Module):
+    def __init__(self, base, r=4, alpha=8):
+        super().__init__(); self.base, self.s = base, alpha / r
+        self.A = nn.Parameter(torch.randn(r, base.in_features) * .02)
+        self.B = nn.Parameter(torch.zeros(base.out_features, r))
+    def forward(self, x): return self.base(x) + (x @ self.A.T @ self.B.T) * self.s
+def add_lora(m, r=4):
+    m = copy.deepcopy(m)
+    for p in m.parameters(): p.requires_grad_(False)
+    for blk in m.b:
+        for host, names in ((blk.a, "qkvo"), (blk, ("up", "down"))):
+            for n in names: setattr(host, n, LoRA(getattr(host, n), r))
+    return m
+tuned = add_lora(lm)
+tr = sum(p.numel() for p in tuned.parameters() if p.requires_grad)
+print(f"учим {tr} из {sum(p.numel() for p in lm.parameters())} параметров")
+print("до обучения пишет как прежде:", write(tuned, "агент ", 12) == write(lm, "агент ", 12))
+```
+
+Доля обучаемых здесь велика, потому что сама модель крошечная. В настоящей она меньше процента: матрицы растут в обе стороны, а поправка только в одну.
+
+## Шаг 3. Обучить и сравнить
+
+```run
+hl = train(tuned, enc(NEW), 200, 5e-3)
+print(write(tuned, "агент "))
+print("новый стиль: было %.2f, стало %.2f" % (loss_on(lm, enc(NEW)), loss_on(tuned, enc(NEW))))
+print("старый стиль: было %.2f, стало %.2f" % (loss_on(lm, enc(BASE)), loss_on(tuned, enc(BASE))))
+```
+
+@py plot([('ошибка на новом стиле',hl,OR)],'шаг','ошибка',ymin=0) | Дообучение LoRA из листинга. Старт высокий, выше случайного угадывания: модель уверенно продолжает по-старому и получает за это большой штраф. Зато падает ошибка быстро.
+
+Последняя строка вывода и есть забывание. Модель переехала в новый стиль и хуже предсказывает старый. База при этом цела: отцепил поправку, и вернулась прежняя модель.
+
+## Шаг 4. Лечим забывание
+
+Подмешаем к новым данным немного старых. Это называют replay.
+
+```run
+both = add_lora(lm)
+train(both, torch.cat([enc(NEW), enc(BASE)[:len(BASE) // 3]]), 200, 5e-3)
+print("новый %.2f, старый %.2f" % (loss_on(both, enc(NEW)), loss_on(both, enc(BASE))))
+```
+
+## Шаг 5. Влить поправку
+
+```run
+def merge(m):
+    m = copy.deepcopy(m)
+    for blk in m.b:
+        for host, names in ((blk.a, "qkvo"), (blk, ("up", "down"))):
+            for n in names:
+                l = getattr(host, n)
+                l.base.weight.data += l.s * (l.B @ l.A).data
+                setattr(host, n, l.base)
+    return m
+one = merge(tuned); x = enc(NEW)[None, :48]
+print("ответы совпадают:", torch.allclose(one(x), tuned(x), atol=1e-4))
+print("параметров после слияния:", sum(p.numel() for p in one.parameters()), "как у исходной")
+```
+
+После слияния нет ни лишних вычислений, ни отдельного файла. Зато и быстро переключить роль уже нельзя.
+
+## Шаг 6. Какой ранг нужен
+
+```run
+for r in (1, 2, 4, 8):
+    m = add_lora(lm, r); torch.manual_seed(1); train(m, enc(NEW), 60, 5e-3)
+    n = sum(p.numel() for p in m.parameters() if p.requires_grad)
+    print(f"ранг {r}: учим {n:>6}, ошибка после 60 шагов {loss_on(m, enc(NEW)):.2f}")
+```
+
+Для такой простой перемены хватает малого ранга. Подбирают его именно так: удваивают, пока eval ещё растёт.
+
+## Перенос на настоящую модель
+
+|0.38|0.62|
+|Здесь|С Qwen на 8B|
+|`add_lora`|`LoraConfig(r=16, target_modules="all-linear")`|
+|`train`|`SFTTrainer`|
+|`merge`|`model.merge_and_unload()`|
+|`loss_on`|Твой eval из предыдущей главы, а не ошибка|
+|Секунды на процессоре|Часы на видеокарте|
+
+## Задания
+
+1. Поставь LoRA только на `q` и `v`. Сколько качества потеряно?
+2. Увеличь шаг обучения в десять раз. Как выглядит кривая?
+3. Обучи второй адаптер под третий стиль и переключай их на одной базе.
+4. Дообучи без заморозки базы и сравни забывание.

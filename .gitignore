@@ -1,0 +1,14 @@
+# Build outputs
+*.pdf
+*.pyc
+__pycache__/
+build/
+.venv/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/

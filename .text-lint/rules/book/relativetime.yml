@@ -1,0 +1,14 @@
+id: Book.RelativeTime
+kind: pattern
+severity: suggestion
+profiles:
+- prose
+message: Книга живёт годы. Поставь дату вместо «сейчас» и «недавно».
+params:
+  pattern: \b(?:на данный момент|в настоящее время|совсем недавно|в последнее время|на сегодняшний день)\b
+  flags: iu
+examples:
+  flag:
+  - В настоящее время лимит равен 100.
+  pass:
+  - В декабре 2026 лимит равен 100.

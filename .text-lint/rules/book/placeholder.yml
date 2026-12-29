@@ -1,0 +1,14 @@
+id: Book.Placeholder
+kind: pattern
+severity: error
+profiles:
+- prose
+message: Осталась заглушка. Допиши или удали.
+params:
+  pattern: \b(?:TODO|TBD|FIXME|lorem ipsum)\b
+  flags: u
+examples:
+  flag:
+  - 'TODO: добавить график.'
+  pass:
+  - На графике видно падение.

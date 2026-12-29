@@ -1,0 +1,5 @@
+# Техническая книга: всё из book и правила про код, цифры, источники и перекрёстные ссылки.
+name: tech-book
+use: book
+packs: [tech-book]
+fail_on: warning

@@ -1,0 +1,53 @@
+name: Build PDF & Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system fonts
+        run: ./scripts/install-fonts.sh
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+
+      - name: Check listings
+        run: ./scripts/check.sh
+
+      - name: Build Russian PDF
+        run: ./scripts/build.sh
+
+      - name: Get short SHA and date
+        id: meta
+        run: |
+          echo "sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Create or update release
+        uses: ncipollo/release-action@v1
+        with:
+          tag: latest
+          name: "Latest build (${{ steps.meta.outputs.date }})"
+          body: |
+            Auto-built from commit `${{ steps.meta.outputs.sha }}` on ${{ steps.meta.outputs.date }}.
+
+            **Downloads:**
+            - `ai-engineer-handbook-ru.pdf` — Russian
+          artifacts: "ai-engineer-handbook-*.pdf"
+          artifactErrorsFailBuild: true
+          allowUpdates: true
+          makeLatest: true
+          removeArtifacts: true

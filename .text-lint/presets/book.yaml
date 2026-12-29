@@ -1,0 +1,5 @@
+# Книга для широкого читателя: статья, инфостиль, типографика, русский и английский.
+name: book
+use: article+public+infostyle+typography
+packs: [book]
+fail_on: warning

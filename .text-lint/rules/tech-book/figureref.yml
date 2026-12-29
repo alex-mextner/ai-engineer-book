@@ -1,0 +1,14 @@
+id: TechBook.FigureRef
+kind: pattern
+severity: warning
+profiles:
+- prose
+message: У рисунка нет подписи по смыслу. Напиши, что на нём увидеть.
+params:
+  pattern: (?:^|\n)\*?(?:Рис\.|Рисунок|График|Схема|Таблица)[ \t]*\d*\.?\*?[ \t]*(?:\n|$)
+  flags: iu
+examples:
+  flag:
+  - Рис. 4
+  pass:
+  - Погрешность процента. Чтобы сузить её вдвое, нужно вчетверо больше задач.

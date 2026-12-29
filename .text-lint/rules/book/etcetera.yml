@@ -1,0 +1,14 @@
+id: Book.EtCetera
+kind: pattern
+severity: suggestion
+profiles:
+- prose
+message: «И так далее» прячет недодуманный список. Закончи его или назови признак.
+params:
+  pattern: (?:\bи т\. ?д\.|\bи т\. ?п\.|\bи так далее\b|\bи прочее\b)
+  flags: iu
+examples:
+  flag:
+  - Нужны логи, метрики и т. д.
+  pass:
+  - Нужны логи и метрики.

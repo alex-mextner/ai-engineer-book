@@ -1,0 +1,207 @@
+Python стал языком ИИ не из-за скорости: сам по себе он медленный. Вся тяжёлая работа уходит в библиотеки на C++ и CUDA, а Python склеивает их в читаемый код. Если ты пришёл из TypeScript, большая часть будет знакомой, а споткнёшься об отличия. Им и посвящена глава.
+
+## Окружение: uv вместо зоопарка
+
+У каждого проекта должно быть своё окружение, иначе две библиотеки однажды потребуют разных версий третьей. Сегодня хватает одного инструмента, `uv`: он ставит Python, создаёт окружение, фиксирует версии и запускает скрипты.
+
+```
+uv init my-agent && cd my-agent
+uv add httpx pydantic                 # записывает в pyproject.toml и uv.lock
+uv add --dev pytest ruff
+uv run pytest                         # запуск внутри окружения
+uvx ruff check .                      # разовый запуск утилиты
+```
+
+`uv add` делает два дела: пишет зависимость в `pyproject.toml` и точную версию в `uv.lock`. Второй файл храни в репозитории, тогда у коллеги и на сервере встанут те же версии. `uv run` сам создаст окружение, если его ещё нет. Активировать его вручную не нужно.
+
+|0.34|0.33|0.33|
+|Задача|TypeScript|Python|
+|Описание проекта|`package.json`|`pyproject.toml`|
+|Точные версии|`bun.lock`|`uv.lock`|
+|Запуск утилиты|`bunx`|`uvx`|
+|Линтер и формат|oxlint, oxfmt|ruff|
+|Проверка типов|tsc|mypy или pyright|
+|Проверка данных|Zod|Pydantic|
+
+## Типы
+
+Типы в Python это подсказки. Интерпретатор их не проверяет, проверяют отдельные программы и редактор. Код с неверным типом запустится.
+
+```run
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Chunk:
+    text: str
+    source: str
+    score: float = 0.0
+
+def best(chunks: list[Chunk], limit: int = 3) -> list[Chunk]:
+    return sorted(chunks, key=lambda c: c.score, reverse=True)[:limit]
+
+found = [Chunk("a", "mail", 0.2), Chunk("b", "slack", 0.9), Chunk("c", "wiki")]
+print([c.source for c in best(found, 2)])
+print(Chunk(text=123, source="any").text + 1)     # тип неверный, но код работает
+```
+
+`@dataclass` пишет за тебя конструктор и сравнение, а `frozen=True` запрещает менять готовый объект. Последняя строка показывает границу подсказок: поле `text` объявлено строкой, туда положили число, и Python спокойно прибавил единицу. Проверщик типов поймал бы это до запуска.
+
+## Pydantic: проверка на границе
+
+На границе программы подсказок мало: ответ модели, запрос пользователя и файл конфигурации надо проверять по-настоящему. Этим занимается Pydantic, местный Zod. Он же умеет отдать JSON Schema, которую принимают API моделей.
+
+```run
+from typing import Literal
+from pydantic import BaseModel, Field, ValidationError
+
+class Finding(BaseModel):
+    file: str
+    line: int = Field(ge=1)
+    severity: Literal["P0", "P1", "P2", "P3"]
+    text: str = Field(min_length=10)
+
+good = Finding.model_validate_json(
+    '{"file":"a.ts","line":"12","severity":"P2","text":"Нет проверки на null"}')
+print(good.line, type(good.line).__name__)        # строка "12" стала числом
+
+try:
+    Finding(file="a.ts", line=0, severity="high", text="плохо")
+except ValidationError as e:
+    for err in e.errors(): print(err["loc"][0], "->", err["type"])
+```
+
+Pydantic сначала попробовал привести типы: строка `"12"` стала числом 12. Нулевую строку, незнакомую важность и слишком короткий текст он отверг и для каждого поля назвал причину. Если приведение опасно, включи строгий режим: `model_config = {"strict": True}`.
+
+::tip Ошибка проверки это промпт
+Текст ошибки Pydantic можно вернуть модели со словами «исправь». Часто второй попытки достаточно. Ограничь число попыток, иначе однажды получишь дорогой цикл.
+::
+
+## Async: когда ждёшь, а не считаешь
+
+Вызов модели длится секунды, и почти всё это время программа ждёт сеть. `asyncio` позволяет ждать много ответов сразу в одном потоке. Идея та же, что в JavaScript, но есть три отличия:
+
+- Корутина не стартует от вызова. `fetch()` только создаёт её, запускает `await` или `create_task`.
+- Цикл событий надо запустить явно: `asyncio.run(main())`.
+- Один обычный блокирующий вызов внутри останавливает всех.
+
+```run
+import asyncio, time
+
+async def call_model(i, gate):
+    async with gate:                       # не больше N одновременных запросов
+        await asyncio.sleep(0.1)           # здесь был бы запрос к API
+        if i == 7: raise RuntimeError("429 Too Many Requests")
+        return f"ответ {i}"
+
+async def main():
+    gate = asyncio.Semaphore(5)
+    return await asyncio.gather(*(call_model(i, gate) for i in range(20)),
+                                return_exceptions=True)
+
+start = time.perf_counter()
+res = asyncio.run(main())
+print("секунд:", round(time.perf_counter() - start, 1), "вместо 2.0 подряд")
+print("упало:", [r for r in res if isinstance(r, Exception)])
+```
+
+Семафор держит лимит провайдера, а `return_exceptions=True` не даёт одной ошибке убить девятнадцать хороших ответов.
+
+### Потоки, процессы и GIL
+
+Обычная сборка Python исполняет байт-код одним потоком за раз, это ограничение называют GIL. Поэтому потоки помогают при ожидании, а для вычислений берут процессы или библиотеку вроде NumPy, которая считает вне интерпретатора. Начиная с 3.13 существует сборка без GIL, но рассчитывать на неё по умолчанию рано.
+
+## Генераторы: поток вместо списка
+
+Функция с `yield` отдаёт значения по одному. Так читают файлы, которые не влезут в память, и так же приходит потоковый ответ модели.
+
+```run
+def batches(items, size):
+    batch = []
+    for x in items:
+        batch.append(x)
+        if len(batch) == size:
+            yield batch
+            batch = []
+    if batch: yield batch                 # хвост легко забыть
+
+print(list(batches(range(7), 3)))
+```
+
+`yield` ставит функцию на паузу: она отдаёт порцию, запоминает место и ждёт, пока попросят следующую. Поэтому в памяти лежит одна порция, а не весь список. Последняя строка функции отдаёт неполный хвост. Без неё шестёрка из примера исчезла бы молча.
+
+## NumPy: считать целиком, а не по одному
+
+Массив NumPy это кусок памяти с числами одного типа. Операция применяется ко всему массиву сразу на C, поэтому цикл на Python обычно признак ошибки.
+
+```run
+import numpy as np, time
+a = np.random.default_rng(0).random((2000, 256), dtype=np.float32)
+q = a[42]
+
+t = time.perf_counter(); slow = [sum(x * y for x, y in zip(row, q)) for row in a]
+t1 = time.perf_counter() - t
+t = time.perf_counter(); fast = a @ q
+t2 = time.perf_counter() - t
+print("результат тот же:", np.allclose(slow, fast, rtol=1e-3))
+print("быстрее больше чем в 50 раз:", t1 / t2 > 50)
+```
+
+Главное слово NumPy и PyTorch это **shape**, форма массива. Половина ошибок в ML это перепутанные оси. **Broadcasting** растягивает недостающую ось: из матрицы `(2000, 256)` можно вычесть вектор `(256,)`, и он вычтется из каждой строки.
+
+```run
+m = a.mean(axis=0)
+print(a.shape, m.shape, (a - m).shape)
+print(a.mean(axis=1, keepdims=True).shape)     # ось сохранена, растянется верно
+```
+
+## Ловушки для пришедшего из TypeScript
+
+- **Изменяемое значение по умолчанию.** `def f(x, acc=[])` создаёт список один раз на все вызовы. Пиши `acc=None`.
+- **Пустое ложно.** `if items:` не выполнится для пустого списка, нуля и пустой строки. Нужен `None`, проверяй `is None`.
+- **Копии.** `b = a` это та же переменная под другим именем. Срез списка копирует, а срез массива NumPy нет: изменишь срез, изменится исходник.
+- **Деление.** `/` всегда даёт дробное, `//` целое с округлением вниз.
+- **Замыкания в цикле.** Функции, созданные в цикле, увидят последнее значение переменной, а не своё.
+
+```run
+def add(x, acc=[]):
+    acc.append(x); return acc
+print(add(1), add(2))
+
+arr = np.arange(5); view = arr[1:3]; view[0] = 99
+print(arr)
+```
+
+Список по умолчанию создаётся один раз, при объявлении функции, поэтому второй вызов увидел единицу от первого. А `view` это окно в тот же массив: запись 99 попала в исходные данные. Нужна копия, пиши `arr[1:3].copy()`.
+
+## Тесты: pytest
+
+Тест это функция с именем на `test_` и обычным `assert`. Фикстуры дают подготовленные данные, параметризация прогоняет один тест на многих примерах. Eval по духу то же самое, только с процентом вместо «да» и «нет».
+
+```
+import pytest
+
+@pytest.mark.parametrize("text,expected", [
+    ("завтра в 9", 9),
+    ("в 21:30", 21),
+    ("вечером", None),            # отрицательный пример обязателен
+])
+def test_hour(text, expected):
+    assert parse_hour(text) == expected
+```
+
+Обращения к модели в юнит-тестах подменяют записанным ответом. Живую модель проверяют отдельно, в evals: иначе тесты станут медленными, платными и случайными.
+
+::ask How do you handle rate limits when calling an LLM API?
+«A semaphore caps concurrency, and I retry on 429 and 5xx with exponential backoff and jitter, respecting Retry-After. Every call has a timeout and a budget. Requests that change something carry an idempotency key, so a retry can't do it twice.»
+::
+
+::src
+[uv](https://docs.astral.sh/uv/): документация менеджера окружений.
+::
+
+## Проверь себя
+
+1. Почему подсказка типа не спасёт от плохого ответа модели?
+2. Что произойдёт, если в async-функции вызвать `time.sleep(5)`?
+3. Когда потоки не ускорят программу?
+4. Чем отличаются формы `(256,)` и `(1, 256)`?

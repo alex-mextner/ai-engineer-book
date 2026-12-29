@@ -1,0 +1,158 @@
+Соберём маленький фреймворк для оценки. Он гоняет задачи несколько раз, ставит оценки кодом, кэширует ответы, считает интервалы и сравнивает две версии. После него любой готовый инструмент будет понятен: внутри то же самое.
+
+@flow Задачи:JSONL;Прогоны:k раз, параллельно;Кэш:не платить дважды;Оценщики:код;Отчёт:интервалы;Сравнение:парное | Устройство фреймворка.
+
+## Шаг 1. Задача и оценщики
+
+Задача: извлечь из сообщения час встречи. Оценщик это функция, которая принимает ответ и задачу и возвращает «верно» или «нет» с причиной.
+
+```run
+from dataclasses import dataclass, field
+import json, hashlib, random, asyncio
+@dataclass
+class Task:
+    id: str; input: str; expected: object; tags: list = field(default_factory=list)
+
+TASKS = [
+ Task("t1","встреча завтра в 9", 9, ["простое"]), Task("t2","созвон в 15:00", 15, ["простое"]),
+ Task("t3","давай в три дня", 15, ["словами"]), Task("t4","в девять вечера", 21, ["словами"]),
+ Task("t5","перенеси с 10 на 11", 11, ["ловушка"]), Task("t6","как-нибудь созвонимся", None, ["пусто"]),
+ Task("t7","в 7 утра пробежка", 7, ["простое"]), Task("t8","нас будет 5, начнём в 18", 18, ["ловушка"]),
+ Task("t9","купить 2 билета", None, ["пусто"]), Task("t10","в полдень", 12, ["словами"]),
+]
+def valid_json(out, task):
+    try: json.loads(out); return True, ""
+    except Exception as e: return False, "не JSON"
+def right_hour(out, task):
+    try: got = json.loads(out).get("hour")
+    except Exception: return False, "не JSON"
+    return got == task.expected, f"ждали {task.expected}, получили {got}"
+print(right_hour('{"hour": 10}', TASKS[4]))
+```
+
+Каждый оценщик возвращает пару: прошло или нет и почему. Причина экономит часы: по ней видно, сломан формат или сам ответ. Метки `tags` нужны для отчёта, а `t6` и `t9` проверяют, умеет ли система ответить «часа здесь нет».
+
+## Шаг 2. Испытуемые
+
+Вместо платной модели две подделки с характером. Первая хватает первое число, вторая умнее, но иногда ошибается и изредка ломает JSON. Настоящая модель подключается заменой одной функции.
+
+```run
+import re
+WORDS = {"три дня": 15, "девять вечера": 21, "полдень": 12}
+def v1(text, rng):
+    m = re.search(r"\d+", text)
+    return json.dumps({"hour": int(m.group()) if m else None})
+def v2(text, rng):
+    if rng.random() < 0.04: return "Конечно! Вот ответ: 9"       # сломанный формат
+    for w, h in WORDS.items():
+        if w in text: return json.dumps({"hour": h if rng.random() < .85 else h - 12})
+    m = re.findall(r"(?:\bв|на) (\d+)", text)
+    return json.dumps({"hour": int(m[-1]) if m else None})
+```
+
+Подделки удобны тем, что их слабости известны заранее. Значит, можно проверить сам фреймворк: если он не покажет, что `v1` проваливает слова, а `v2` иногда ломает формат, сломан фреймворк, а не модель.
+
+## Шаг 3. Прогон с кэшем
+
+Ключ кэша собран из всего, что влияет на ответ: версии, входа и номера попытки. Забудешь версию, и новая модель получит оценки старой.
+
+```run
+CACHE, CALLS = {}, 0
+async def call(name, fn, task, trial, gate):
+    global CALLS
+    key = hashlib.sha256(f"{name}|{task.input}|{trial}".encode()).hexdigest()
+    if key not in CACHE:
+        async with gate:
+            await asyncio.sleep(0)                 # тут запрос к API с таймаутом
+            CALLS += 1
+            CACHE[key] = fn(task.input, random.Random(int(key[:8], 16)))
+    return CACHE[key]
+
+async def run_suite(name, fn, graders, k=5):
+    gate, rows = asyncio.Semaphore(8), []
+    async def one(t, i):
+        out = await call(name, fn, t, i, gate)
+        res = {g.__name__: g(out, t) for g in graders}
+        rows.append({"task": t.id, "tags": t.tags, "trial": i, "out": out,
+                     "ok": all(r[0] for r in res.values()),
+                     "why": [r[1] for r in res.values() if not r[0]]})
+    await asyncio.gather(*(one(t, i) for t in TASKS for i in range(k)))
+    return rows
+A = asyncio.run(run_suite("v1", v1, [valid_json, right_hour]))
+B = asyncio.run(run_suite("v2", v2, [valid_json, right_hour]))
+before = CALLS; asyncio.run(run_suite("v2", v2, [valid_json, right_hour]))
+print("вызовов:", before, " после повтора:", CALLS)
+```
+
+`Semaphore(8)` держит не больше восьми запросов разом. Номер попытки входит в ключ, поэтому пять попыток дают пять разных ответов, а повторный запуск не делает ни одного нового вызова. В `rows` лежит всё для отчёта, включая сырой ответ.
+
+## Шаг 4. Отчёт
+
+Попытки одной задачи зависимы: пять прогонов лёгкой задачи не равны пяти разным задачам. Поэтому интервал считают по задачам, а не по всем прогонам. Простой способ: перевыбирать задачи с возвращением много раз, это **бутстрап**.
+
+```run
+import numpy as np
+def by_task(rows):
+    d = {}
+    for r in rows: d.setdefault(r["task"], []).append(r["ok"])
+    return {t: np.mean(v) for t, v in d.items()}
+def report(name, rows, seed=0):
+    p = np.array(list(by_task(rows).values())); rng = np.random.default_rng(seed)
+    boot = [rng.choice(p, len(p)).mean() for _ in range(4000)]
+    lo, hi = np.quantile(boot, [.025, .975])
+    print(f"{name}: в среднем {p.mean():.0%} [{lo:.0%}..{hi:.0%}]"
+          f"  хоть раз {np.mean(p > 0):.0%}  всегда {np.mean(p == 1):.0%}")
+report("v1", A); report("v2", B)
+
+def tags(rows):
+    d = {}
+    for r in rows:
+        for t in r["tags"]: d.setdefault(t, []).append(r["ok"])
+    return {t: f"{np.mean(v):.0%}" for t, v in d.items()}
+print("v1", tags(A)); print("v2", tags(B))
+```
+
+Разбивка по меткам полезнее общего числа. Она говорит, **что** чинить.
+
+## Шаг 5. Сравнение
+
+```run
+def compare(a, b, seed=0):
+    pa, pb = by_task(a), by_task(b); diff = np.array([pb[t] - pa[t] for t in pa])
+    rng = np.random.default_rng(seed)
+    boot = [rng.choice(diff, len(diff)).mean() for _ in range(4000)]
+    lo, hi = np.quantile(boot, [.025, .975])
+    worse = [t for t in pa if pb[t] < pa[t]]
+    verdict = "лучше" if lo > 0 else "хуже" if hi < 0 else "не доказано"
+    print(f"разница {diff.mean():+.0%} [{lo:+.0%}..{hi:+.0%}]: {verdict}. Стало хуже: {worse or 'нигде'}")
+compare(A, B)
+```
+
+Список «стало хуже» обязателен. Новая версия может выиграть в среднем и при этом сломать то, на что люди уже рассчитывают.
+
+## Шаг 6. Прочитать провалы
+
+```run
+for r in [r for r in B if not r["ok"]][:4]:
+    text = next(t.input for t in TASKS if t.id == r["task"])
+    print(f"{r['task']} «{text}» -> {r['out'][:30]} | {r['why'][-1]}")
+```
+
+## Шаг 7. Гейт в CI
+
+```run
+def gate(rows, regression={"t1", "t2", "t7"}, need=0.7):
+    p = by_task(rows); broken = [t for t in regression if p[t] < 0.6]
+    ok = not broken and np.mean(list(p.values())) >= need
+    return ok, broken
+print("v1 пройдёт:", gate(A)[0], "  v2 пройдёт:", gate(B)[0])
+```
+
+Для регрессионных задач здесь порог 60% из пяти попыток, а не 100%: редкий сломанный JSON не должен останавливать всю команду. Этот порог решение, а не истина. Запиши, почему выбрал такой.
+
+## Задания
+
+1. Подключи настоящую модель вместо `v2` и посмотри, какая метка просела.
+2. Добавь повтор при неверном JSON. Что изменилось в строке «всегда»?
+3. Сколько задач нужно, чтобы разница в 10 пунктов стала доказанной? Проверь на копиях данных.
+4. Напиши оценщик-судью и посчитай каппу с `right_hour`.

@@ -1,0 +1,14 @@
+id: TechBook.UntestedCode
+kind: pattern
+severity: warning
+profiles:
+- prose
+message: Скажи, запускался ли код и на какой версии.
+params:
+  pattern: \b(?:код должен работать|примерно такой код|должно заработать)\b
+  flags: iu
+examples:
+  flag:
+  - Примерно такой код решает задачу.
+  pass:
+  - Код проверен на Python 3.12.

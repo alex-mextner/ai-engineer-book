@@ -1,0 +1,14 @@
+id: TechBook.UnsourcedStudy
+kind: pattern
+severity: warning
+profiles:
+- prose
+message: Назови исследование и дай ссылку.
+params:
+  pattern: \b(?:исследования показывают|по данным исследований|учёные доказали|согласно исследованиям|эксперты считают|studies show)\b
+  flags: iu
+examples:
+  flag:
+  - Исследования показывают, что агенты дороже.
+  pass:
+  - В работе arXiv 2612.28759 один агент дешевле.

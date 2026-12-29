@@ -1,0 +1,177 @@
+Трансформер придумали в 2017 году для перевода. Сегодня на нём стоят почти все языковые модели. Внутри один повторяющийся блок с двумя частями: внимание смешивает информацию между токенами, а небольшая сеть обрабатывает каждый токен отдельно.
+
+@flow Текст:«кот спит»;Токены:номера;Эмбеддинги:векторы;N блоков:внимание + сеть;Логиты:по словарю;Токен:«на» | Путь текста через модель. Полученный токен дописывают ко входу и повторяют.
+
+## Токены
+
+Модель видит не буквы и не слова, а токены, куски текста из словаря в десятки или сотни тысяч записей. Словарь строят алгоритмом BPE: начинают с отдельных байтов и раз за разом склеивают самую частую пару.
+
+```run
+from collections import Counter
+
+def bpe(words, merges):
+    vocab = Counter({tuple(w): n for w, n in words.items()})
+    for _ in range(merges):
+        pairs = Counter()
+        for w, n in vocab.items():
+            for a, b in zip(w, w[1:]): pairs[a, b] += n
+        (a, b), n = pairs.most_common(1)[0]
+        print(f"склеиваем {a!r} и {b!r}, встретились {n} раз")
+        new = Counter()
+        for w, c in vocab.items():
+            out, i = [], 0
+            while i < len(w):
+                if w[i:i+2] == (a, b): out.append(a + b); i += 2
+                else: out.append(w[i]); i += 1
+            new[tuple(out)] += c
+        vocab = new
+    return vocab
+
+print(list(bpe({"кот": 5, "коты": 3, "котик": 2, "рот": 4}, 3)))
+```
+
+Из токенов растут многие странности моделей:
+
+- **Буквы в слове считать трудно:** модель их не видит, у неё слово это один или два номера.
+- **Русский обычно дороже английского:** в словаре меньше русских кусков, и тот же смысл занимает больше токенов.
+- **Числа режутся произвольно,** поэтому арифметику надёжнее отдать коду.
+
+## Эмбеддинги и позиция
+
+Каждому номеру токена соответствует строка большой таблицы, вектор. Таблица обучается вместе с моделью.
+
+Внимание само по себе не знает порядка слов. Для него «кот съел рыбу» и «рыба съела кота» это один мешок. Поэтому позицию добавляют отдельно. Сейчас чаще всего используют **RoPE**: пары чисел внутри вектора поворачивают на угол, зависящий от позиции. Скалярное произведение двух повёрнутых векторов зависит от расстояния между токенами, а не от абсолютного места.
+
+## Внимание
+
+Каждый токен задаёт вопрос всем остальным и собирает ответы. Для этого из вектора токена тремя матрицами делают три новых:
+
+- **Query (запрос):** что я ищу.
+- **Key (ключ):** что во мне можно найти.
+- **Value (значение):** что я отдам, если меня выбрали.
+
+Запрос скалярно умножают на все ключи, получают оценки. Делят на корень из размерности, чтобы числа не разрослись и softmax не выродился. Пропускают через softmax, получают веса с суммой 1. Складывают значения с этими весами.
+
+```run
+import numpy as np
+def softmax(z): e = np.exp(z - z.max(-1, keepdims=True)); return e / e.sum(-1, keepdims=True)
+
+def attention(Q, K, V, causal=True):
+    scores = Q @ K.T / np.sqrt(K.shape[-1])
+    if causal:                                    # в будущее смотреть нельзя
+        scores[np.triu_indices(len(Q), 1)] = -np.inf
+    w = softmax(scores)
+    return w @ V, w
+
+rng = np.random.default_rng(4)
+E = rng.normal(size=(5, 16))                      # 5 токенов по 16 чисел
+Wq, Wk, Wv = (rng.normal(size=(16, 8)) for _ in range(3))
+out, w_att = attention(E @ Wq * .4, E @ Wk * .4, E @ Wv)
+print("выход:", out.shape, " суммы весов:", w_att.sum(1).round(3))
+```
+
+@py heat(w_att.tolist(),['кот','сидит','на','тёплом','окне'],['кот','сидит','на','тёплом','окне'],165) | Веса из листинга. Строка показывает, на кого смотрит токен. Верхний треугольник пуст: будущее закрыто маской. Матрицы здесь случайные, в обученной модели узор был бы осмысленным.
+
+**Маска** превращает трансформер в генератор: токен видит только прошлое, поэтому модель можно учить предсказывать следующий на всём тексте сразу.
+
+**Много голов.** Внимание считают параллельно несколькими наборами матриц. Одна голова может следить за согласованием, другая за именем, к которому относится «он».
+
+## Почему длинный контекст дорог
+
+Каждый токен смотрит на каждый, поэтому число пар растёт как квадрат длины. Вдвое длиннее текст, вчетверо больше работы при чтении.
+
+```run
+for n in (1_000, 10_000, 100_000): print(f"{n:>7} токенов -> {n*n/2:.1e} пар")
+```
+
+Способы удешевить: **MQA и GQA** делят ключи и значения между головами, **sliding window** смотрит только на соседей, **FlashAttention** считает ровно то же самое, но бережёт память видеокарты.
+
+## Остальная часть блока
+
+После внимания каждый токен по отдельности проходит через небольшую сеть (**FFN**): расширить вектор в несколько раз, применить активацию, сжать обратно. Здесь лежит большая часть параметров, и, судя по исследованиям, многие запомненные факты.
+
+Вокруг обеих частей стоят нормализация и остаточная связь. Вот блок целиком:
+
+```run
+import torch
+from torch import nn
+class Block(nn.Module):
+    def __init__(self, d=64, heads=4):
+        super().__init__()
+        self.n1, self.n2 = nn.LayerNorm(d), nn.LayerNorm(d)
+        self.att = nn.MultiheadAttention(d, heads, batch_first=True)
+        self.ffn = nn.Sequential(nn.Linear(d, 4*d), nn.GELU(), nn.Linear(4*d, d))
+    def forward(self, x):
+        n = x.size(1)
+        mask = torch.triu(torch.ones(n, n, dtype=torch.bool), 1)
+        y = self.n1(x)
+        x = x + self.att(y, y, y, attn_mask=mask, need_weights=False)[0]
+        return x + self.ffn(self.n2(x))
+
+b = Block()
+print(b(torch.zeros(2, 10, 64)).shape)
+print("внимание:", sum(p.numel() for p in b.att.parameters()),
+      " сеть:", sum(p.numel() for p in b.ffn.parameters()))
+```
+
+Метод `forward` читается как две фразы. Сначала токены обмениваются информацией: `x + self.att(...)`. Потом каждый обдумывает её отдельно: `x + self.ffn(...)`. Прибавление к `x` это остаточная связь. `mask` запрещает смотреть вправо. Форма на выходе та же, что на входе, поэтому такие блоки можно ставить друг на друга сколько угодно раз.
+
+## Маленькая языковая модель целиком
+
+Теперь соберём из этого блока модель, которая учится писать по буквам. Текст крошечный, поэтому она просто выучит его, но путь тот же, что у больших.
+
+```run
+torch.manual_seed(1)
+text = "агент пишет код. ревью читает код. тест ловит ошибку. " * 40
+chars = sorted(set(text)); idx = {c: i for i, c in enumerate(chars)}
+data = torch.tensor([idx[c] for c in text])
+
+class TinyLM(nn.Module):
+    def __init__(self, vocab, d=64, ctx=32):
+        super().__init__()
+        self.tok, self.pos = nn.Embedding(vocab, d), nn.Embedding(ctx, d)
+        self.blocks = nn.Sequential(Block(d), Block(d))
+        self.out = nn.Linear(d, vocab)
+    def forward(self, t):
+        return self.out(self.blocks(self.tok(t) + self.pos(torch.arange(t.size(1)))))
+
+lm = TinyLM(len(chars)); opt = torch.optim.AdamW(lm.parameters(), lr=3e-3); lm_hist = []
+for step in range(200):
+    at = torch.randint(0, len(data) - 33, (16,))
+    xb = torch.stack([data[i:i+32] for i in at])
+    yb = torch.stack([data[i+1:i+33] for i in at])      # сдвиг на один токен
+    l = nn.functional.cross_entropy(lm(xb).flatten(0, 1), yb.flatten())
+    opt.zero_grad(); l.backward(); opt.step(); lm_hist.append((step, l.item()))
+
+out = [idx[c] for c in "тест "]
+for _ in range(45):
+    logits = lm(torch.tensor([out[-32:]]))[0, -1]
+    out.append(int(logits.argmax()))
+print("ошибка:", round(lm_hist[0][1], 2), "->", round(lm_hist[-1][1], 2))
+print("".join(chars[i] for i in out))
+```
+
+@py plot([('кросс-энтропия',lm_hist,PU)],'шаг','ошибка',ymin=0) | Обучение модели из листинга. Первое значение близко к логарифму размера словаря: до обучения все буквы для неё равновероятны.
+
+## Варианты архитектуры
+
+- **Encoder** (BERT) видит текст в обе стороны. Хорош для классификации и эмбеддингов, писать не умеет.
+- **Decoder** (GPT, Claude, Llama) видит только прошлое и генерирует.
+- **Encoder-decoder** (T5) читает одним, пишет другим. Перевод, распознавание речи.
+- **Mixture of Experts (MoE):** вместо одной FFN их много, и маршрутизатор отправляет токен в несколько. Модель на триллион параметров считает на каждом токене лишь малую часть. Но в памяти держать надо все.
+
+::ask Explain attention to a junior developer.
+«Every token asks a question and every earlier token offers a label. We compare the question with all labels, turn the matches into weights that sum to one, and take a weighted average of what those tokens carry. So each word's vector gets updated with the context that matters to it.»
+::
+
+::src
+[Attention Is All You Need](https://arxiv.org/abs/1706.03762): первоисточник, 2017.
+[Lost in the Middle](https://arxiv.org/abs/2307.03172): почему важное не прячут в середину длинного запроса.
+::
+
+## Проверь себя
+
+1. Зачем делить на корень из размерности?
+2. Что сломается, если убрать маску при обучении?
+3. Почему модель с MoE быстрая, но требует много памяти?
+4. Почему LLM ошибается, считая буквы в слове?
