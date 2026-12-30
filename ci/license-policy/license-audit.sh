@@ -84,7 +84,7 @@ check_record() {
   _name="$1"; _license="$2"
   [ -n "$_name" ] || return 0
   if is_allowed_name "$_name"; then
-    note "allow-listed: $_name ($_license) — exempt"
+    note "allow-listed: $_name — see pinned exception in workflow"
     return 0
   fi
   # Undeclared / unknown license.

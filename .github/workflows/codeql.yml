@@ -56,9 +56,8 @@ jobs:
             build-mode: none
           - language: actions
             build-mode: none
-          # Add more as needed, e.g.:
-          # - language: python
-          #   build-mode: none
+          - language: python
+            build-mode: none
 
     steps:
       - name: Checkout
