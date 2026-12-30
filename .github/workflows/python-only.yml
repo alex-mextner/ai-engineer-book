@@ -32,26 +32,6 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Fetch the PR head commit as DATA (not checked out / not executed)
-        run: |
-          set -euo pipefail
-          if [ -n "$PR_NUMBER" ]; then
-            git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/origin/pr-head"
-          else
-            git fetch --no-tags origin "$HEAD_SHA"
-          fi
-          if ! git cat-file -e "${HEAD_SHA}^{commit}" 2>/dev/null; then
-            echo "::error::python-only: PR head ${HEAD_SHA} not fetched. Failing closed." >&2
-            exit 1
-          fi
-          if ! git merge-base "origin/${BASE_REF}" "$HEAD_SHA" >/dev/null 2>&1; then
-            git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}" || true
-            if ! git merge-base "origin/${BASE_REF}" "$HEAD_SHA" >/dev/null 2>&1; then
-              echo "::error::python-only: no merge-base between origin/${BASE_REF} and the PR head. Failing closed." >&2
-              exit 1
-            fi
-          fi
-
       - name: Check the PR diff for non-Python tool code
         env:
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}

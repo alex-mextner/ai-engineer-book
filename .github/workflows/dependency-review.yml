@@ -23,6 +23,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          ref: ${{ inputs.head_sha || github.sha }}
 
       - name: Set up bun (bun.lock -> bun audit)
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -48,18 +49,5 @@ jobs:
           echo "$bin" >> "$GITHUB_PATH"
           "$bin/pip-audit" --version
 
-      - name: Fetch the PR head commit as DATA (not checked out / not executed)
-        env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || inputs.head_sha }}
-        run: |
-          set -eu
-          if [ -z "${HEAD_SHA:-}" ]; then
-            echo "AUDIT_DIR=." >> "$GITHUB_ENV"
-            exit 0
-          fi
-          git fetch --no-tags --depth=1 origin "$HEAD_SHA"
-          git worktree add --detach ../pr-head "$HEAD_SHA"
-          echo "AUDIT_DIR=../pr-head" >> "$GITHUB_ENV"
-
       - name: Dependency audit (OSS — whole-tree vulns, fail on high+)
-        run: sh "$GITHUB_WORKSPACE/ci/dependency-review/dep-audit.sh" "$AUDIT_DIR"
+        run: sh "$GITHUB_WORKSPACE/ci/dependency-review/dep-audit.sh" "."

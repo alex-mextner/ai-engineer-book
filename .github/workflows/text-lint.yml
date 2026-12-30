@@ -57,7 +57,7 @@ jobs:
           echo "$RUNNER_TEMP/vale-bin" >> "$GITHUB_PATH"
           uv tool dir --bin >> "$GITHUB_PATH"
 
-      - name: Fetch the proposed commit as Git data
+      - name: Verify the proposed commit in the checkout
         id: fetch
         timeout-minutes: 2
         if: steps.install.outcome == 'success'
@@ -67,7 +67,6 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -eu
-          git fetch --no-tags origin "+refs/pull/$PR_NUMBER/head:refs/remotes/origin/text-lint-pr"
           git cat-file -e "$HEAD_SHA^{commit}"
 
       - name: Check changed prose, commit messages and the pull request
