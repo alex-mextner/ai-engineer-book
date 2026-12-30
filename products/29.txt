@@ -19,7 +19,7 @@
 
 В классическом диалоговом менеджере заполнение слотов часто представляли конечным автоматом. При одной дате и двух встречах это наглядно. Как только пользователь может начать с любого аргумента и поправить любой предыдущий, перечисление всех комбинаций становится утомительным. Лучше разделить жизненный цикл действия и значения его полей.
 
-@fig proddialog | Изменение даты аннулирует старое подтверждение. Состояние исполнения отдельно от заполненности полей.
+@fig proddialog | Перенос с 14:00 на 15:00 в тот же четверг аннулирует старое подтверждение. Состояние исполнения отдельно от заполненности полей.
 
 Черновик может быть полон, но ещё не предложен пользователю. Предложение может быть одобрено, а календарь пока недоступен. Самое опасное упрощение — один флаг «готово», которым обозначают и полноту аргументов, и согласие, и успешный результат записи.
 
@@ -32,6 +32,8 @@ from dataclasses import dataclass, replace
 
 @dataclass(frozen=True)
 class Draft:
+    draft_id: str
+    seen: frozenset = frozenset()
     meeting: str | None = None
     day: str | None = None
     hour: int | None = None
@@ -39,7 +41,10 @@ class Draft:
 
 editable = {"meeting", "day", "hour"}
 
-def apply(draft, patch):
+def apply(draft, event, patch):
+    if event in draft.seen:
+        return draft
+    draft = replace(draft, seen=draft.seen | {event})
     if set(patch) - editable:
         raise ValueError("Неизвестное поле")
     changed = {k: v for k, v in patch.items()
@@ -48,13 +53,13 @@ def apply(draft, patch):
         return draft
     return replace(draft, revision=draft.revision+1, **changed)
 
-d = Draft(day="пятница", hour=14)
-d = apply(d, {"meeting": "D17", "day": "четверг"})
+d = Draft("plan1", day="пятница", hour=14)
+d = apply(d, "a", {"meeting": "D17", "day": "четверг"})
 print(d)
-print(apply(d, {"hour": None}))
+print(apply(d, "b", {"hour": None}))
 ```
 
-У объекта изменений нет ключа hour, пока время не упомянуто. Явное значение None удаляет его. В коде предполагается, что типы и допустимость значений уже проверены на входе. В реальной системе вместо слова «четверг» будет разрешённая дата и источник её интерпретации. Для повторной обработки той же поправки номер редакции не меняется.
+У объекта изменений нет ключа hour, пока время не упомянуто. Явное значение None удаляет его. В коде предполагается, что типы и допустимость значений уже проверены на входе. В реальной системе вместо слова «четверг» будет разрешённая дата и источник её интерпретации. Повтор узнаём по идентификатору сообщения. Даже когда за ним успела прийти новая поправка, повторная доставка старой ничего не изменит. Набор seen храним вместе с черновиком.
 
 Теперь представь фразу «Из дизайна, но не на четверг». Она не присваивает дату. Она исключает один вариант. Если храним только конечное значение, нам негде сохранить такое ограничение. До разрешения неоднозначности держи набор кандидатов, исключения и причину каждого исключения. Когда в наборе ничего не останется, задай новый вопрос. Выбрать первый элемент исходного списка после пустого результата особенно неприятно — получится ровно то, что попросили исключить.
 
@@ -97,12 +102,19 @@ print(round(gain(0), 3), round(gain(1), 3))
 ```run
 @dataclass(frozen=True)
 class Offer:
+    offer_id: str
+    draft_id: str
+    meeting: str
     owner: str
     revision: int
     meeting_version: str
     expires_at: int
 
-def check(offer, actor, draft, current_version, now):
+def check(offer, actor, draft, current_version, now, reply):
+    if offer.offer_id != reply or offer.draft_id != draft.draft_id:
+        return "wrong_offer"
+    if draft.meeting != offer.meeting:
+        return "wrong_meeting"
     if actor != offer.owner:
         return "wrong_actor"
     if now >= offer.expires_at:
@@ -115,10 +127,14 @@ def check(offer, actor, draft, current_version, now):
         return "incomplete"
     return "ready_to_enqueue"
 
-offer = Offer("u9", d.revision, "v7", 120)
-later = apply(d, {"hour": 15})
+offer = Offer("p1", d.draft_id, d.meeting, "u9", d.revision, "v7", 120)
+later = apply(d, "c", {"hour": 15})
+latest = apply(later, "d", {"day": "суббота"})
+assert apply(latest, "a", {"day": "четверг"}) == latest
+other = replace(d, draft_id="plan2")
+assert check(offer,"u9",other,"v7",110,"p1") == "wrong_offer"
 for draft in [d, later]:
-    print(check(offer, "u9", draft, "v7", 110))
+    print(check(offer, "u9", draft, "v7", 110, "p1"))
 ```
 
 Внешняя версия встречи нужна, потому что организатор мог перенести её из другого приложения. Даже проверив эту версию, мы всё ещё имеем промежуток до операции записи. Если поставщик календаря поддерживает условное обновление по версии, передавай исходную версию вместе с изменением. При конфликте перечитай встречу и покажи человеку разницу.

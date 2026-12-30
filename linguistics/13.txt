@@ -81,9 +81,12 @@ from math import log
 states = sorted(totals)
 alpha = 0.1
 
+from functools import cache
+
+@cache
 def transition(a, b):
     choices = len(states) + int(a != "^")
-    n = sum(moves[a].values())
+    n = totals[a] if a != "^" else len(train)
     return log((moves[a][b]+alpha)/(n+alpha*choices))
 
 def emission(w, t):

@@ -19,6 +19,7 @@ class CreateDraft:
     title: str
     assignee_text: str | None
     quoted_issue: str | None
+    excluded: tuple[str, ...] = ()
 
 @dataclass(frozen=True)
 class CreateCommand:
@@ -28,6 +29,8 @@ class CreateCommand:
 
 draft = CreateDraft("Починить меню карточки", "Лена", "GL-768")
 print(draft.title, draft.assignee_text, draft.quoted_issue)
+ban = CreateDraft("Меню", None, None, ("Лена",))
+assert ban.excluded and ban.assignee_text is None
 ```
 
 Зачем хранить номер, если мы не собираемся закрывать задачу? В одном продукте его полезно предложить как связь между задачами. В другом достаточно сохранить координаты упоминания для объяснения. В обоих вариантах `quoted_issue` не может само превратиться в аргумент команды закрытия. Так устройство типов исключает целую категорию ошибок.
@@ -43,7 +46,7 @@ print(draft.title, draft.assignee_text, draft.quoted_issue)
 ```run
 actions = ("create", "comment", "clarify", "no_action")
 vocab = ("c", "cr", "re", "e", "ate", "ate!", "ment",
-         "co", "m", "ent", "om", "la", "rify", "no_", "action")
+         "nt", "co", "m", "ent", "om", "la", "rify", "no_", "action")
 
 def allowed(prefix):
     tokens = [t for t in vocab
@@ -51,6 +54,13 @@ def allowed(prefix):
     if prefix in actions:
         tokens.append("<end>")
     return tokens
+
+stack = [""]
+while stack:
+    prefix = stack.pop()
+    valid_tokens = allowed(prefix)
+    assert valid_tokens
+    stack.extend(prefix+t for t in valid_tokens if t != "<end>")
 
 for prefix in ("", "cr", "cre", "create", "close"):
     print(repr(prefix), allowed(prefix))
@@ -94,7 +104,7 @@ def unique(pairs):
         obj[k] = v
     return obj
 
-def command(raw, project, members):
+def command(raw, project, members, excluded):
     if len(raw) > 2048:
         raise ValueError("Слишком длинный ответ")
     obj = json.loads(raw, object_pairs_hook=unique)
@@ -109,22 +119,26 @@ def command(raw, project, members):
     uid = obj["assignee_id"]
     if uid is not None and (type(uid) is not int or uid not in members):
         raise ValueError("Исполнитель")
+    if uid is not None and uid in excluded:
+        raise ValueError("Назначение запрещено")
     return CreateCommand(project, title.strip(), uid)
 ```
 
 Проверка `type(uid) is int` здесь сделана намеренно. В Python логическое True является экземпляром int и сравнивается равным единице. Неосторожное условие `uid in members` могло бы принять true за пользователя с первым идентификатором. Код проверяет длину уже декодированной строки в символах. На уровне транспорта дополнительно нужен лимит байтов до разбора тела.
 
 ```run
-for uid in (17, True, "17", 70, None):
+directory = {"Лена": 17}
+forbidden = {directory[name] for name in ban.excluded}
+for uid in (17, True, "17", 70, None, 1):
     raw = json.dumps(dict(action="create", title="Меню",
                           assignee_id=uid))
     try:
-        print(command(raw, 8, {1, 17}))
+        print(command(raw, 8, {1, 17}, forbidden))
     except ValueError as err:
         print(repr(uid), str(err))
 ```
 
-Ни одна из этих проверок не ответила, действительно ли 17 — та Лена, которую имел в виду автор. В продукте этот аргумент заполняется после разрешения имени. Даже если в каталоге единственная Лена, она может быть наблюдателем проекта без права получать назначения. В `members` должен попадать именно круг допустимых исполнителей на момент записи.
+В примере с запретом ID 17 исключён. Если для имени нет однозначного соответствия, остановись до вызова команды и уточни, о ком речь. Ни одна из этих проверок не ответила, действительно ли 17 — та Лена, которую имел в виду автор. В продукте этот аргумент заполняется после разрешения имени. Даже если в каталоге единственная Лена, она может быть наблюдателем проекта без права получать назначения. В `members` должен попадать именно круг допустимых исполнителей на момент записи.
 
 ## Чему научит тест с одной перестановкой
 

@@ -14,13 +14,11 @@ paper = "#F6F6F8"
 grey = "#526577"
 white = "#FFFFFF"
 
+from figure_label import draw_label
+
 def label(c,x,y,s,font="R",size=8,color=ink,align="left"):
-    c.setFont(font,size)
-    c.setFillColor(HexColor(color))
-    length=stringWidth(s,font,size)
-    x-={"left":0,"right":length,"center":length/2}[align]
-    assert x>=0 and x+length<=366,(x,y,s,length)
-    c.drawString(x,y,s)
+    draw_label(c,x,y,s,font=font,size=size,color=color,align=align)
+
 
 def box(c,x,y,w,h,color=paper,r=5):
     c.setFillColor(HexColor(color))
@@ -129,7 +127,7 @@ def draw_prodvoice(c,w,h):
         gain=abs(sin(i/9)*envelope(i)) if i not in range(66,80) else .04
         line(c,22+2*i,157-gain*17,22+2*i,157+gain*17,plum,1.1)
     path(c,[(20,131),(345,131)],grey)
-    for x,y,title,txt,bg,fg in [(42,103,"v1","включай проектор",mist,plum),(139,62,"v3","не включай проектор",mint,jade),(263,21,"конец","включи свет",mint,jade)]:
+    for x,y,title,txt,bg,fg in [(42,103,"v1","включай проектор",mist,plum),(139,62,"v3","не включай проектор",mint,jade),(263,21,"сегмент 2","включи свет",mint,jade)]:
         line(c,x,131,x,y+21,fg)
         dot(c,x,131,fg)
         box(c,x-12,y-5,114 if x!=263 else 102,27,bg)
@@ -177,7 +175,12 @@ def draw_prodtable(c,w,h):
 
 def draw_prodagree(c,w,h):
     box(c,0,0,w,h)
-    for x,title,counts,cap in [(24,"Поровну",(45,5,5,45),"κ = 0,800"),(202,"Редкое «да»",(1,5,5,89),"κ ≈ 0,113")]:
+    for x,title,counts in [(24,"Поровну",(45,5,5,45)),(202,"Редкое «да»",(1,5,5,89))]:
+        a,b,d,e=counts
+        n=sum(counts)
+        chance=((a+b)*(a+d)+(d+e)*(b+e))/n**2
+        kappa=((a+e)/n-chance)/(1-chance)
+        cap=f"κ ≈ {kappa:.3f}".replace(".",",")
         label(c,x+73,h-18,title,"B",10,ink,"center")
         label(c,x+78,h-36,"Второй эксперт","R",8,grey,"center")
         for i,s in enumerate(["да","нет"]):
@@ -193,9 +196,9 @@ def draw_prodagree(c,w,h):
 
 def draw_prodfunnel(c,w,h):
     box(c,0,0,w,h)
-    rows=[("Страницы",1000),("Блок исполнителя",820),("Найдено имя",790),("Есть кандидат",760),("Подтверждён",730),("Записан",700)]
+    rows=[("Страницы",1000),("Блок исполнителя",820),("Найдено имя",790),("Есть кандидат",760),("Подтверждён",730),("Принял трекер",700)]
     label(c,12,h-17,"Что осталось к каждому шагу","B",10)
-    label(c,352,h-17,"потери","R",8,grey,"right")
+    label(c,352,h-17,"разница","R",8,grey,"right")
     for i,(s,n) in enumerate(rows):
         y=h-44-24*i
         label(c,12,y+5,s,"R",8,ink)
@@ -203,7 +206,7 @@ def draw_prodfunnel(c,w,h):
         box(c,116,y,n*.192,17,plum if i<2 else jade,3)
         label(c,109+n*.192,y+5,str(n),"B",8,white,"right")
         loss=str(n-rows[i-1][1]) if i else "—"
-        label(c,347,y+5,loss,"M",8,rose,"right")
+        label(c,347,y+5,loss,"M",8,grey if i==1 else rose,"right")
     label(c,12,9,"Нужное поле отсутствует у 180 из 1000 страниц.","R",8,grey)
 
 FIGS={

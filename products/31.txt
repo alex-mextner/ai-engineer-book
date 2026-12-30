@@ -54,7 +54,7 @@ class Edit:
     auto: bool
 
 rules = [
-    (r" {2,}", " ", "spaces", True),
+    (r"(?<=\S) {2,}(?=\S)", " ", "spaces", True),
     (r"\bещё +ещё\b", "ещё", "repeat", False),
 ]
 
@@ -65,6 +65,7 @@ def inspect(text):
                 yield Edit(m.start(), m.end(), m[0],
                            replacement, name, auto)
 
+assert not list(inspect("перенос  \nстроки"))
 findings = list(inspect(sample))
 for e in findings:
     print(e.rule, e.left, e.right, e.before.replace(" ", "·"))

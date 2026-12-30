@@ -1,7 +1,6 @@
 """Векторные иллюстрации к главам о моделировании. Размеры в пунктах."""
 from math import sqrt, hypot, exp
 from reportlab.lib.colors import HexColor, Color
-from reportlab.pdfbase.pdfmetrics import stringWidth
 
 FIGS = {}
 INK = '#10293D'
@@ -34,14 +33,10 @@ def rect(c,x,y,w,h,fill,rad=0):
     c.roundRect(x,y,w,h,rad,stroke=0,fill=1)
 
 
-def label(c,x,y,s,size=9,color=INK,font='R',align='middle'):
-    s = str(s)
-    c.setFont(font,size)
-    c.setFillColor(HexColor(color))
-    width = stringWidth(s,font,size)
-    start = x if align=='left' else x-width if align=='right' else x-width/2
-    assert start > -1 and start+width < 367, s
-    c.drawString(start,y,s)
+from figure_label import draw_label
+
+def label(c,x,y,s,size=9,color=INK,font='R',align='center'):
+    draw_label(c,x,y,s,font=font,size=size,color=color,align=align)
 
 
 def line(c,x,y,r,t,color=HAIR,thick=.75,dotted=False):
@@ -132,7 +127,7 @@ def draw_modContexts(c,w,h):
         label(c,45,y+5,names[i],8,INK,'M','right')
         for j,n in enumerate(row):
             rect(c,53+j*39,y,36,19,tone(n/9),2)
-            label(c,71+j*39,y+6,n,8,WHITE if n>=6 else INK,'B')
+            label(c,71+j*39,y+6,n,8,WHITE if n>=8 else "#000000",'B')
         a=counts[0]
         norm=lambda x:sqrt(sum(t*t for t in x))
         s=sum(k*t for k,t in zip(a,row))/(norm(a)*norm(row))
@@ -150,19 +145,21 @@ def draw_modAttention(c,w,h):
     for j,word in enumerate(['Status','Paid','Paid','56.92']):
         x=78+44*j
         label(c,x,140,word,8,INK,'M')
-        label(c,x,127,'K = '+['2,0','0,0','0,0','0,2'][j],7.8,GREY,'M')
-        label(c,x,35,'V = '+['1,0','0,0','0,0','0,1'][j],7.8,GREY,'M')
+        label(c,x,127,'K = '+['(2, 0)','(0, 0)','(0, 0)','(0, 2)'][j],6.7,GREY,'M')
+        label(c,x,35,'V = '+['(1, 0)','(0, 0)','(0, 0)','(0, 1)'][j],6.7,GREY,'M')
     label(c,15,110,'Запрос',8,GREY,'R','left')
     for i in range(2):
         y=86-i*33
         label(c,15,y+8,['(2, 0)','(0, 2)'][i],8,INK,'M','left')
+        weights=[]
         for j in range(4):
             p=exp(sqrt(8)*(j==3*i))/(exp(sqrt(8))+3)
+            weights.append(p)
             rect(c,57+44*j,y,42,26,tone(p),4)
             label(c,78+44*j,y+9,f'{p:.3f}',8,WHITE if p>.7 else INK,'B')
         arrow(c,236,y+13,256,y+13)
         rect(c,262,y,88,26,MINT,4)
-        label(c,306,y+9,['0.849  0.050','0.050  0.849'][i],9,INK,'M')
+        label(c,306,y+9,f'{weights[0]:.3f}  {weights[3]:.3f}',9,INK,'M')
     label(c,14,12,'A = softmax(QK^T / √2)     •     Z = AV',9,BLUE,'B','left')
 
 
@@ -208,12 +205,12 @@ def draw_modRetrieve(c,w,h):
     chip(c,190,117,158,22,'Энкодер запроса',TEAL,WHITE)
     for x in [84,269]:
         arrow(c,x,116,x,101)
-    chip(c,12,77,336,23,'4 скалярных произведения   →   оставить D2, D4',WHITE)
-    for x,desc in [(12,'Запрос + D2'),(190,'Запрос + D4')]:
+    chip(c,12,77,336,23,'4 скалярных произведения   →   оставить D2, D3',WHITE)
+    for x,desc in [(12,'Запрос + D2'),(190,'Запрос + D3')]:
         arrow(c,x+79,76,x+79,61)
         chip(c,x,39,158,21,desc,PEACH)
     label(c,180,21,'Кросс-энкодер читает две пары',9,ORANGE,'B')
-    label(c,180,8,'D1 и D3 уже нельзя вернуть на первое место.',7.8,GREY)
+    label(c,180,8,'D1 и D4 уже нельзя вернуть на первое место.',7.8,GREY)
 
 
 @panel('modSpans',190)

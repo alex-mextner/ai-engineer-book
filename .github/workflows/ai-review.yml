@@ -1,0 +1,30 @@
+# Only prepare the review input. No PR code is executed.
+name: ai-review
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  review:
+    name: Local AI review handoff (advisory)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Record immutable review targets
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          git diff --check "$BASE...$HEAD"
+          git diff --no-ext-diff --binary "$BASE...$HEAD" > "$RUNNER_TEMP/review.patch"
+          {
+            sha256sum "$RUNNER_TEMP/review.patch" | cut -d' ' -f1
+            echo 'The independent Rig review runs outside GitHub on the project owner’s machines.'
+            echo "PR #$PR compares $BASE and $HEAD. Check the review report for that exact diff."
+            echo 'This workflow records scope only. It does not constitute a review verdict.'
+          } >> "$GITHUB_STEP_SUMMARY"

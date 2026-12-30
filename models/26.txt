@@ -61,17 +61,21 @@ for mix in (0., .7):
 ```run
 def train(x, steps=150):
     W = np.zeros((x.shape[1], 3))
+    labels = np.eye(3)[gold]
+    soft = probs(teacher, 3.)
     for _ in range(steps):
         logits = x @ W
-        g = gradient(logits, teacher, gold, t=3., mix=.7)
+        g = .3 * (probs(logits, 1.) - labels)
+        g += .7 * 3. * (probs(logits, 3.) - soft)
         W -= .2 * (x.T @ g) / len(x)
     return probs(x @ W, 3.)
 
 same = np.ones((2, 1))
 separate = np.array([[1., 1.], [1., -1.]])
-print("Один вход", train(same).round(3).tolist())
-print("С контекстом", train(separate).round(3).tolist())
-assert np.allclose(train(same)[0], train(same)[1])
+a, b = train(same), train(separate)
+print("Один вход", a.round(3).tolist())
+print("С контекстом", b.round(3).tolist())
+assert np.allclose(a[0], a[1])
 ```
 
 Одинаковым входам достался компромисс. Увеличим ширину скрытого слоя в тысячу раз, и детерминированная модель всё равно не сможет вернуть разные результаты. Добавление контекста снимает это ограничение. Часто самый дешёвый способ улучшить дистилляцию — передать ученику ту часть входа, по которой учитель действительно различает объекты.
