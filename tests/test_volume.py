@@ -26,3 +26,20 @@ def test_listings(chapter):
     assert blocks
     for block in blocks:
         exec(compile(block, str(chapter), "exec"), ns)
+
+
+def test_build_image_dependency():
+    """Require the reviewed upstream archive until a patched release replaces it."""
+    import tomllib
+
+    lock = tomllib.loads((ROOT / "uv.lock").read_text())
+    (package,) = (row for row in lock["package"] if row["name"] == "pillow")
+    commit = "f1d7ae17507a9131ee5f7599dd045a6ef4d40e08"
+    assert (
+        package["source"]["url"]
+        == f"https://github.com/python-pillow/Pillow/archive/{commit}.tar.gz"
+    )
+    assert (
+        package["sdist"]["hash"]
+        == "sha256:df52016021bf423b62e56a09d5feb303d3ff429c320df4b2dbe7dff6bff25e05"
+    )
