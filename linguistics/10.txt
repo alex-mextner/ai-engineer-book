@@ -47,13 +47,20 @@ def merge(seq, pair):
             i += 1
     return tuple(out)
 
-rules = []
-for _ in range(4):
-    counts = pairs(data)
-    pair = min(counts, key=lambda p: (-counts[p], p))
-    data = {merge(s, pair): n for s, n in data.items()}
-    rules.append(pair)
-    print(pair, sum(len(s)*n for s, n in data.items()))
+def learn_merges(word_counts, limit):
+    data = {tuple(w): n for w,n in word_counts.items()}
+    rules = []
+    for _ in range(limit):
+        counts = pairs(data)
+        if not counts:
+            break
+        pair = min(counts, key=lambda p: (-counts[p], p))
+        data = {merge(s, pair): n for s,n in data.items()}
+        rules.append(pair)
+        print(pair, sum(len(s)*n for s,n in data.items()))
+    return rules
+
+rules = learn_merges(corpus, 4)
 ```
 
 Здесь одинаковая частота разрешается лексикографически. Два запуска на одной коллекции дадут один список правил. Это важнее, чем кажется. Если поменять порядок двух слияний с общим символом, позднее может измениться способ кодировать целые семейства слов.
@@ -67,14 +74,14 @@ for _ in range(4):
 При обработке нового сообщения не будем заново выбирать самую частую пару. Применим уже выученные правила в порядке их получения. Здесь учебная версия на символах с заранее выделенными словами. У конкретной модели важны ещё нормализация, границы, служебные токены, соответствие символов и номеров, а также поведение для неизвестных букв.
 
 ```run
-def encode(word):
+def encode(word, rules):
     seq = tuple(word)
     for pair in rules:
         seq = merge(seq, pair)
     return seq
 
 for word in ["счету", "счетами", "счёт", "счётчик"]:
-    seq = encode(word)
+    seq = encode(word, rules)
     print(word, seq)
     assert "".join(seq) == word
 ```

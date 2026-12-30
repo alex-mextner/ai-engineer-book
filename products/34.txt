@@ -48,24 +48,25 @@ def attach(anchors, amounts, tol=8):
     unresolved = []
     for b in amounts:
         if not 225 <= b.x0 < b.x1 <= 290:
-            unresolved.append(b.text)
+            unresolved.append(b)
             continue
         near = [i for i, a in enumerate(anchors)
                 if abs(b.cy-a.cy) <= tol]
         if len(near) == 1:
-            rows[near[0]].append(b.text)
+            rows[near[0]].append(b)
         else:
-            unresolved.append(b.text)
+            unresolved.append(b)
     result = []
     for a, values in zip(anchors, rows, strict=True):
         state = ["missing", "ok", "conflict"][min(2, len(values))]
-        result.append((a.text, state, values))
+        result.append((a, state, values))
     return result, unresolved
 
 rows, pending = attach(anchors, amounts)
-for row in rows:
-    print(row)
-print(attach(anchors, amounts + amounts[:1])[0][0])
+for a, state, values in rows:
+    print(a.text, state, [v.text for v in values])
+duplicate = attach(anchors, amounts + amounts[:1])[0][0]
+print(duplicate[1], [b.cy for b in duplicate[2]])
 ```
 
 Две одинаковые суммы в одной ячейке ещё не означают, что их нужно сложить. Один и тот же текст мог прийти из встроенного слоя PDF и из OCR. Если есть источники и координаты, можно проверить совпадение прямоугольников и разнести повторную детекцию и два отдельных платежа.
@@ -83,6 +84,7 @@ def align(y, z, gap=10, limit=16):
     n, m = len(y), len(z)
     cost = {(0,0): 0}
     back = {}
+    unique = {(0,0): True}
     for i in range(n+1):
         for j in range(m+1):
             if not (i or j):
@@ -97,8 +99,12 @@ def align(y, z, gap=10, limit=16):
                 if delta <= limit:
                     options.append((cost[i-1,j-1]+delta, i-1, j-1))
             value, a, b = min(options)
+            ties = sum(v == value for v, _, _ in options)
+            unique[i,j] = ties == 1 and unique[a,b]
             cost[i,j] = value
             back[i,j] = a, b
+    if not unique[n,m]:
+        return cost[n,m], "review"
     pairs = []
     i, j = n, m
     while i or j:
@@ -107,11 +113,12 @@ def align(y, z, gap=10, limit=16):
         i, j = a, b
     return cost[n,m], pairs[::-1]
 
+assert align([48,78], [63]) == (25, "review")
 print(align([48,78,108], [49,109]))
 print(align([48,78,108], [49,62,79,109]))
 ```
 
-Каждая пара индексов показывает, чьи элементы были израсходованы на шаге. None слева обозначает дополнительную детекцию, справа — отсутствие значения. Во втором опыте появился прямоугольник на высоте 62. У него есть формально допустимые соседи, но связывание других сумм ближе к центрам строк оказывается выгоднее.
+Если путей с минимальной стоимостью несколько, просим проверку. Так, сумма на высоте 63 равноудалена от строк 48 и 78. При единственном пути каждая пара индексов показывает, чьи элементы были израсходованы на шаге. None слева обозначает дополнительную детекцию, справа — отсутствие значения. Во втором опыте появился прямоугольник на высоте 62. У него есть формально допустимые соседи, но связывание других сумм ближе к центрам строк оказывается выгоднее.
 
 Цена O(nm) для n строк и m значений вполне приемлема на обычной странице. Память в приведённой реализации тоже O(nm). Для очень длинных ведомостей обрабатывай отдельные страницы и передавай состояние через границу только там, где подтверждено продолжение строки. Повтор заголовка наверху новой страницы нельзя принимать за ещё одну услугу.
 

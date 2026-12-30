@@ -46,8 +46,8 @@ def draw_lingbpe(c,w,h):
         box(c,x,111,125,lab,shade,fg)
         arrow(c,x,98,x,81,fg)
         box(c,x,68,147,next_,shade,fg,10)
-    text(c,95,40,'После второго шага',MUTED,8.5)
-    text(c,269,40,'После второго шага',MUTED,8.5)
+    text(c,95,40,'Шаг 2 · не слито',MUTED,8.5)
+    text(c,269,40,'Шаг 2 · слито',MUTED,8.5)
     text(c,95,20,'счёт  × 6',AMBER,9,'B')
     text(c,269,20,'счета  × 4   ·   счету  × 3',TEAL,9,'B')
 
@@ -165,7 +165,7 @@ def draw_lingscope(c,w,h):
     for x,a,b,title,result in [(92,'NOT','ALL','Не все','Да'),(274,'ALL','NOT','Ни один','Нет')]:
         text(c,x,188,title,INK,10,'B')
         for y,token in [(154,a),(111,b)]:
-            box(c,x,y,70,token,CORAL if token=='NOT' else ICE,
+            box(c,x,y,125,'NOT → [0, 0, 1]' if x==274 and y==111 else token,CORAL if token=='NOT' else ICE,
                 AMBER if token=='NOT' else NAVY,9.4)
         arrow(c,x,124,x,141)
         for dx,t in [(-45,'1'),(0,'1'),(45,'0')]:

@@ -31,7 +31,8 @@ def index_tree(rows):
     return terms, children
 
 terms, children = index_tree(rows)
-print([terms[i] for rel,i in children[2] if rel == "obj"])
+root, = [i for rel,i in children[0] if rel == "root"]
+print([terms[i] for rel,i in children[root] if rel == "obj"])
 ```
 
 Теперь поменяй порядок слов. «Клиенту Анна отправила отчёт». Номера изменятся, но из вершины глагола по obj всё равно доберёмся до отчёта. Код извлечения больше не зависит от того, по какую сторону глагола стояло дополнение. Взамен мы зависим от качества каждой дуги.

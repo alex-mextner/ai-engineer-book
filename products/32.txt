@@ -84,27 +84,30 @@ print({k: round(v, 2) for k, v in votes.items()})
 ```run
 segments = {}
 
-def update(key, revision, text, final):
+def update(segments, key, revision, text, final):
     old = segments.get(key)
     if old and (old[2] or revision <= old[0]):
         return False
     segments[key] = (revision, text, final)
     return True
 
-def ready(order, turn_end):
+def ready(segments, order, turn_end):
     if not turn_end or not order:
         return None
     if any(k not in segments or not segments[k][2] for k in order):
         return None
     return " ".join(segments[k][1] for k in order)
 
-update(1, 1, "включай проектор", False)
-print(ready([1], False))
-update(1, 3, "не включай проектор", True)
-assert not update(1, 2, "включай проектор", False)
-print(ready([1, 2], True))
-update(2, 1, "включи свет", True)
-print(ready([1, 2], True))
+update(segments, 1, 1, "включай проектор", False)
+print(ready(segments, [1], False))
+update(segments, 1, 3, "не включай проектор", True)
+assert not update(segments, 1, 2, "включай проектор", False)
+print(ready(segments, [1, 2], True))
+update(segments, 2, 1, "включи свет", True)
+print(ready(segments, [1, 2], True))
+next_turn = {}
+assert update(next_turn, 1, 1, "отмена", True)
+assert ready(next_turn, [1], True) == "отмена"
 ```
 
 Список order приходит из разметки сегментов текущей реплики. Его полнота здесь предположена явно. Если строить список только из уже прибывших фрагментов, последняя проверка может выдать усечённый текст. Обрати внимание ещё на одну тонкость. Функция ready способна вернуть один и тот же текст несколько раз. Идентификатор операции из диалогового менеджера защищает от повторного исполнения.

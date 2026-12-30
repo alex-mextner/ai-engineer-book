@@ -46,7 +46,7 @@ mail = {
     "A": ["send records", "send form", "need records"],
     "B": ["records received", "form received", "records filed"]
 }
-counts = {k: Counter(" ".join(rows).split())
+counts = {k: Counter(" ".join(rows).lower().split())
           for k, rows in mail.items()}
 vocab = set().union(*counts.values())
 for k, bag in counts.items():
@@ -121,8 +121,8 @@ for copies in (1, 2, 4, 8):
 
 ```run
 def bernoulli(text, cls):
-    rows = [set(s.split()) for s in mail[cls]]
-    seen = set(text.split())
+    rows = [set(s.lower().split()) for s in mail[cls]]
+    seen = set(text.lower().split())
     result = 0
     for w in sorted(vocab):
         chance = (1 + sum(w in r for r in rows)) / (2 + len(rows))
@@ -145,14 +145,14 @@ for k in mail:
 
 ## Что говорит отсутствие слова
 
-Детали двух событийных моделей и вычислений в логарифмах приведены в [главе 13 учебника Manning, Raghavan и Schütze](https://nlp.stanford.edu/IR-book/html/htmledition/naive-bayes-text-classification-1.html). Попробуй сначала на бумаге оценить вклад отсутствующего слова received в бернуллиевской модели.
+Детали двух событийных моделей и вычислений в логарифмах приведены в [13-й главе учебника Manning, Raghavan и Schütze](https://nlp.stanford.edu/IR-book/html/htmledition/naive-bayes-text-classification-1.html). Попробуй сначала на бумаге оценить вклад отсутствующего слова received в бернуллиевской модели.
 
 В классе A его нет ни в одном из трёх писем, в B оно есть в двух. После прибавления единицы к числу присутствий и отсутствий вероятности не увидеть received равны 4/5 и 2/5. Отсутствие этого слова удваивает отношение шансов A к B. Сверим с кодом.
 
 ```run
 def absent(w, cls):
     rows = mail[cls]
-    n = sum(w not in r.split() for r in rows)
+    n = sum(w not in r.lower().split() for r in rows)
     return (1 + n) / (2 + len(rows))
 
 factor = absent("received", "A") / absent("received", "B")

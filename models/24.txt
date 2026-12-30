@@ -49,7 +49,7 @@ print(ranking(with_line))
 
 Пусть в пакете есть пары запрос — правильный документ. Составим квадратную матрицу сходств. Для каждой строки верный ответ лежит на диагонали. Остальные столбцы будут отрицательными примерами только при условии, что каждому запросу соответствует ровно один подходящий документ из пакета.
 
-Умножать близкие косинусы на большой коэффициент удобно через деление на маленькую положительную температуру τ. Строку полученных логитов передадим softmax. Потеря равна минус логарифму доли правильного документа. При уменьшении τ больше внимания получает ближайший конкурент.
+Умножать близкие косинусы на большой коэффициент удобно через деление на маленькую положительную температуру τ. Строку полученных логитов передадим softmax. Потеря равна минус логарифму доли правильного документа. При уменьшении τ доля ближайшего конкурента среди неверных ответов растёт. Его абсолютная вероятность при этом может упасть.
 
 ```run
 def distribution(scores, tau):
@@ -63,10 +63,18 @@ Q = unit(np.array([[1., .2, 0., 0.],
                    [1., 0., .4, 0.],
                    [1., 0., 0., .3]]))
 S = Q @ D[:3].T
+def group_loss(logits, valid):
+    if not valid.any(axis=1).all():
+        raise ValueError("Нет правильного кандидата")
+    logsum = np.logaddexp.reduce
+    positive = np.where(valid, logits, -np.inf)
+    return (logsum(logits, axis=1) - logsum(positive, axis=1)).mean()
+
+mask = np.eye(len(S), dtype=bool)
 for tau in (1., .2, .04):
     P = distribution(S, tau)
     print(tau, P[0].round(3).tolist(),
-          round(float(-np.log(P.diagonal()).mean()), 3))
+          round(float(group_loss(S/tau, mask)), 3))
 ```
 
 Уже знакомая производная по логиту соперника равна его доле после softmax. По исходному сходству она дополнительно делится на τ. Документ, который модель и так считает совсем неподходящим, даёт крошечное обновление. Если во время обучения все соперники относятся к адресам и телефонии, модель может прекрасно отличать деньги от адреса и так и не научиться отличать чек от суммы процедуры.
@@ -83,9 +91,10 @@ for tau in (1., .2, .04):
 scores = np.array([[.86, .88, .72, .15]])
 valid = np.array([[True, True, False, False]])
 p = distribution(scores, .1)
-only_first = -np.log(p[0, 0])
-either = -np.log(p[valid].sum())
-every = -np.log(p[valid]).mean()
+only_first = group_loss(scores/.1, valid & [True,False,False,False])
+either = group_loss(scores/.1, valid)
+logz = np.logaddexp.reduce(scores/.1, axis=1, keepdims=True)
+every = (((logz - scores/.1)*valid).sum(1)/valid.sum(1)).mean()
 print(p[0].round(3).tolist())
 print([round(float(v), 3) for v in [only_first, either, every]])
 ```

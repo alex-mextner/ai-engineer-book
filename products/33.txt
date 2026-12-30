@@ -33,15 +33,17 @@ people = [
 def key(text):
     return " ".join(ud.normalize("NFC", text).casefold().split())
 
-def lookup(query, visible):
-    found = []
+def matches(query, visible):
+    needle = key(query)
     for p in people:
         if p.uid not in visible:
             continue
         names = (p.name, p.name.split()[0], *p.aliases)
-        if key(query) in {key(s) for s in names}:
-            found.append(p.uid)
-    return found
+        if needle in {key(s) for s in names}:
+            yield p
+
+def lookup(query, visible):
+    return [p.uid for p in matches(query, visible)]
 
 for q in ("Ђорђе", "DJORDJE", "Джордже", "George"):
     print(q, lookup(q, {7, 9, 15}))
@@ -53,7 +55,7 @@ for q in ("Ђорђе", "DJORDJE", "Джордже", "George"):
 
 Сербская латиница записывает некоторые буквы двумя символами. В слове Ljiljana последовательность Lj обычно соответствует одной кириллической букве Љ. В фамилии или иностранном названии соседство двух букв может иметь другую историю. Простая замена слева направо требует хотя бы правила приоритета длинных вариантов и области применения.
 
-Для нашего имени достаточно маленького демонстрационного словаря. Мы специально не строим полноценный конвертер сербского языка. Посмотрим, как потеря различий увеличит список кандидатов.
+Для нашего имени достаточно маленького демонстрационного словаря. Мы специально не строим полноценный конвертер сербского языка. Посмотрим, какие написания получат один ключ.
 
 ```run
 def weak_key(text):
@@ -71,17 +73,14 @@ for x in ["Đorđe", "Ђорђе", "Djordje", "Djorđe"]:
 
 @fig prodentity | Три формы ведут к двум записям. Выбор кандидата и выбор написания для показа происходят в разных местах.
 
-## Как ранжировать однофамильцев
+## Как ранжировать тёзок
 
 Теперь у нас два кандидата и фраза «добавь Djordje на ревью изменений Canvas». Объект обсуждения связан с проектом, человек мог участвовать в похожих ревью, а в ветке уже есть сообщения от одного из кандидатов. Превратим этот контекст в явные признаки. Сначала отложим автоматическое действие. Цель опыта — понять, почему поменялся порядок выдачи.
 
 ```run
 def rank(query, visible, project, thread, reviewers):
-    ids = set(lookup(query, visible))
     rows = []
-    for p in people:
-        if p.uid not in ids:
-            continue
+    for p in matches(query, visible):
         support = {
             "team": 2 * int(p.team == project),
             "thread": int(p.uid in thread),
