@@ -59,7 +59,7 @@ stack = [""]
 while stack:
     prefix = stack.pop()
     valid_tokens = allowed(prefix)
-    assert valid_tokens
+    assert valid_tokens, prefix
     stack.extend(prefix+t for t in valid_tokens if t != "<end>")
 
 for prefix in ("", "cr", "cre", "create", "close"):

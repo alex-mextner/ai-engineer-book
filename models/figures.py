@@ -1,4 +1,5 @@
 """Векторные иллюстрации к главам о моделировании. Размеры в пунктах."""
+from figure_label import draw_label
 from math import sqrt, hypot, exp
 from reportlab.lib.colors import HexColor, Color
 
@@ -33,7 +34,6 @@ def rect(c,x,y,w,h,fill,rad=0):
     c.roundRect(x,y,w,h,rad,stroke=0,fill=1)
 
 
-from figure_label import draw_label
 
 def label(c,x,y,s,size=9,color=INK,font='R',align='center'):
     draw_label(c,x,y,s,font=font,size=size,color=color,align=align)

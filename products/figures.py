@@ -1,4 +1,5 @@
 """Original diagrams for the Language in Product part of the Russian NLU book."""
+from figure_label import draw_label
 from reportlab.lib.colors import HexColor
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from math import hypot, sin
@@ -14,7 +15,6 @@ paper = "#F6F6F8"
 grey = "#526577"
 white = "#FFFFFF"
 
-from figure_label import draw_label
 
 def label(c,x,y,s,font="R",size=8,color=ink,align="left"):
     draw_label(c,x,y,s,font=font,size=size,color=color,align=align)
