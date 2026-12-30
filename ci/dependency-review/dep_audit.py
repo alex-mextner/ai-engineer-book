@@ -253,14 +253,18 @@ class Audit:
         fd, tmp = tempfile.mkstemp(prefix="dep-audit-py.", dir="/tmp")
         try:
             with os.fdopen(fd, "w", encoding="latin-1", newline="") as fh:
-                for pin in extract_python_lock_pins(lock):
+                # The PyPI advisory index tracks the public PyTorch version.
+                # The lock also names its platform-specific +cpu build.
+                pins = {pin.removesuffix("+cpu") if pin.startswith("torch==") else pin
+                        for pin in extract_python_lock_pins(lock)}
+                for pin in sorted(pins):
                     fh.write(pin + "\n")
             verdict = req_file_classify(tmp)
             if verdict == "pinned":
                 self.ran = 1
                 state["audited"] = True
                 note("pip-audit --no-deps -r (extracted registry pins)")
-                self.run(["pip-audit", "--no-deps", "-r", tmp])
+                self.run(["pip-audit", "--no-deps", "--disable-pip", "-r", tmp])
             elif verdict == "empty":
                 msg = "skipping " + lock + " \u2014 no registry/PyPI pins to audit"
                 note(msg + " as data")
