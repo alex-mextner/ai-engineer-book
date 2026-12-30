@@ -28,12 +28,12 @@
 Решающая деталь при обновлении данных — разница между отсутствием упоминания и явной очисткой. «С Леной из дизайна» ничего не говорит о времени. «Время пока убери» требует забыть его. Если оба варианта представлены `None`, из второго сообщения нельзя восстановить действие.
 
 ```run
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, replace, field
 
 @dataclass(frozen=True)
 class Draft:
     draft_id: str
-    seen: frozenset = frozenset()
+    seen: frozenset = field(default_factory=frozenset, repr=False)
     meeting: str | None = None
     day: str | None = None
     hour: int | None = None
@@ -59,7 +59,7 @@ print(d)
 print(apply(d, "b", {"hour": None}))
 ```
 
-У объекта изменений нет ключа hour, пока время не упомянуто. Явное значение None удаляет его. В коде предполагается, что типы и допустимость значений уже проверены на входе. В реальной системе вместо слова «четверг» будет разрешённая дата и источник её интерпретации. Повтор узнаём по идентификатору сообщения. Даже когда за ним успела прийти новая поправка, повторная доставка старой ничего не изменит. Набор seen храним вместе с черновиком.
+У объекта изменений нет ключа hour, пока время не упомянуто. Явное значение None удаляет его. В коде предполагается, что типы и допустимость значений уже проверены на входе. В реальной системе вместо слова «четверг» будет разрешённая дата и источник её интерпретации. Повтор узнаём по идентификатору сообщения. Даже когда за ним успела прийти новая поправка, повторная доставка старой ничего не изменит. Набор seen храним вместе с черновиком, в печатном виде скрываем. В каждой ветке диалога сохраняй возвращённый объект, даже если редакция не изменилась.
 
 Теперь представь фразу «Из дизайна, но не на четверг». Она не присваивает дату. Она исключает один вариант. Если храним только конечное значение, нам негде сохранить такое ограничение. До разрешения неоднозначности держи набор кандидатов, исключения и причину каждого исключения. Когда в наборе ничего не останется, задай новый вопрос. Выбрать первый элемент исходного списка после пустого результата особенно неприятно — получится ровно то, что попросили исключить.
 
@@ -111,12 +111,12 @@ class Offer:
     expires_at: int
 
 def check(offer, actor, draft, current_version, now, reply):
+    if actor != offer.owner:
+        return "wrong_actor"
     if offer.offer_id != reply or offer.draft_id != draft.draft_id:
         return "wrong_offer"
     if draft.meeting != offer.meeting:
         return "wrong_meeting"
-    if actor != offer.owner:
-        return "wrong_actor"
     if now >= offer.expires_at:
         return "expired"
     if draft.revision != offer.revision:
@@ -131,6 +131,9 @@ offer = Offer("p1", d.draft_id, d.meeting, "u9", d.revision, "v7", 120)
 later = apply(d, "c", {"hour": 15})
 latest = apply(later, "d", {"day": "суббота"})
 assert apply(latest, "a", {"day": "четверг"}) == latest
+moved = apply(d, "e", {"meeting": "D18"})
+assert check(offer,"u9",moved,"v7",110,"p1") == "wrong_meeting"
+assert check(offer,"u8",moved,"v7",110,"p1") == "wrong_actor"
 other = replace(d, draft_id="plan2")
 assert check(offer,"u9",other,"v7",110,"p1") == "wrong_offer"
 for draft in [d, later]:

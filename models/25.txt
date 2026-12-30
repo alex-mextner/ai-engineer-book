@@ -29,7 +29,7 @@ money = re.compile(r"\$[0-9]+(?:\.[0-9]{2})?")
 for token in source.split():
     if "$" in token and not money.fullmatch(token):
         raise ValueError("Формат суммы")
-rx = re.compile(r"(?P<code>\b\d{5}\b)|(?P<money>\$\S+)")
+rx = re.compile(r"(?P<code>\b\d{5}\b)|(?P<money>" + money.pattern + r")")
 assert rx.fullmatch("$20.50")[0] == "$20.50"
 nodes = [Mention(m.lastgroup, *m.span()) for m in rx.finditer(source)]
 for i, m in enumerate(nodes):

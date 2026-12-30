@@ -1,33 +1,7 @@
-# PR-title lint — enforce Conventional Commits on the PR TITLE.
-#
-# With squash-merge, the PR title becomes the commit subject on the default branch, so a
-# consistent title format gives you a clean, machine-parseable history (and lets tools like
-# semantic-release / changelog generators work). This validates the title against the
-# Conventional Commits spec: `type(optional-scope)!: subject`.
-#
-# Engine = a dependency-free inline check (stdlib python3, present on every runner image).
-# It applies the same rules as amannn/action-semantic-pull-request, which it replaced: that
-# action calls the GitHub REST API, so it crashes on Forgejo/Gitea runners ("Cannot read
-# properties of undefined (reading 'login')"). This check makes NO API call — it reads the
-# title from the event payload ($GITHUB_EVENT_PATH), so it runs the same on GitHub and Forgejo.
-#
-# INSTALL: copy to .github/workflows/pr-title-lint.yml.
-#
-# KNOBS (env on the step below): TYPES / SCOPES / REQUIRE_SCOPE / SUBJECT_PATTERN (+ its
-# error text). Default types are the Conventional Commits set. Leave SCOPES empty to allow
-# any scope.
-#
-# Note: a sibling check on the commit MESSAGES themselves (not just the PR title) belongs in
-# a commit-msg git-hook — see ../../git-hooks/. This gate is specifically the squash-title.
-#
-# Triggered by `pull_request_target` (the trusted base copy of this check runs, not the PR's);
-# it reads ONLY the title from the event payload — it never checks out or runs PR code. A
-# manual `workflow_dispatch` validates a given title (handy to test the gate itself).
-
 name: pr-title-lint
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
@@ -46,12 +20,9 @@ jobs:
     steps:
       - name: Validate PR title (Conventional Commits)
         env:
-          # Conventional Commit types (space-separated). Trim/extend to taste.
           TYPES: feat fix docs style refactor perf test build ci chore revert
-          # Allowed scopes (space-separated) — leave empty to allow ANY scope.
           SCOPES: ""
           REQUIRE_SCOPE: "false"
-          # Subject must not start uppercase / end with a period (Conventional style).
           SUBJECT_PATTERN: '^(?![A-Z])(?!.*\.$).+$'
           SUBJECT_PATTERN_ERROR: |
             The PR title subject "{subject}" is invalid: it must start lowercase and not
@@ -61,7 +32,6 @@ jobs:
           import json, os, re, sys
 
           def fail(msg):
-              # One ::error:: annotation; newlines are %0A-encoded per the workflow-command spec.
               msg = msg.strip()
               enc = msg.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
               print(f"::error::{enc}")

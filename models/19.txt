@@ -152,7 +152,7 @@ for k in mail:
 ```run
 def absent(w, cls):
     rows = mail[cls]
-    n = sum(w not in r.lower().split() for r in rows)
+    n = sum(w.lower() not in r.lower().split() for r in rows)
     return (1 + n) / (2 + len(rows))
 
 factor = absent("received", "A") / absent("received", "B")
